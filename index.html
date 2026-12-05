@@ -358,7 +358,7 @@
     const now = Date.now();
     history.push({
       t: now, temp: latest.temp, pulse: latest.pulse, spo2: latest.spo2,
-      ecg: latest.ecg, steps: latest.steps, state: latest.state
+      ecg: latest.ecg, ecgOff: latest.ecgOff, steps: latest.steps, state: latest.state
     });
     if (history.length > 50000) history.shift();
     els.updated.textContent = new Date(now).toLocaleTimeString('el-GR');
@@ -429,18 +429,45 @@
     }
   }
 
+  // Ρυθμίσεις CSV: το ελληνικό Excel διαβάζει ; ως διαχωριστικό και , ως υποδιαστολή.
+  // Αν το ανοίγεις σε άλλο πρόγραμμα και δεν χωρίζει σωστά, άλλαξε τις δύο τιμές (π.χ. ',' και '.').
+  const CSV_SEP = ';';
+  const CSV_DECIMAL = ',';
+
   function downloadCsv() {
     if (!history.length) return;
     const t0 = history[0].t;
-    const head = 'time_iso,elapsed_s,temp_C,pulse_bpm,spo2_pct,ecg_bpm,steps,state\n';
-    const val = v => (v === null || v === undefined ? '' : v);
-    const rows = history.map(r => [
-      new Date(r.t).toISOString(),
-      Math.round((r.t - t0) / 1000),
-      val(r.temp), val(r.pulse), val(r.spo2), val(r.ecg), val(r.steps), val(r.state)
-    ].join(','));
-    const blob = new Blob([head + rows.join('\n') + '\n'], { type: 'text/csv' });
-    const stamp = new Date().toISOString().replace(/[-:]/g, '').slice(0, 15);
+    const p2 = n => String(n).padStart(2, '0');
+    const dec = (v, d) => (v === null || v === undefined) ? '' : v.toFixed(d).replace('.', CSV_DECIMAL);
+    const int = v => (v === null || v === undefined) ? '' : String(Math.round(v));
+
+    const header = [
+      'Ημερομηνία', 'Ώρα', 'Δευτερόλεπτα από την έναρξη',
+      'Θερμοκρασία (°C)', 'Παλμός MAX30102 (bpm)', 'SpO2 (%)',
+      'Παλμός ECG (bpm)', 'Ηλεκτρόδια ECG', 'Βήματα', 'Κατάσταση κίνησης'
+    ];
+    const rows = history.map(r => {
+      const d = new Date(r.t);
+      return [
+        p2(d.getDate()) + '/' + p2(d.getMonth() + 1) + '/' + d.getFullYear(),
+        p2(d.getHours()) + ':' + p2(d.getMinutes()) + ':' + p2(d.getSeconds()),
+        Math.round((r.t - t0) / 1000),
+        dec(r.temp, 2),
+        int(r.pulse),
+        int(r.spo2),
+        int(r.ecg),
+        r.ecgOff ? 'Εκτός' : 'Συνδεδεμένα',
+        int(r.steps),
+        STATE_LABELS[r.state] || ''
+      ].join(CSV_SEP);
+    });
+
+    // \uFEFF: ώστε το Excel να διαβάζει σωστά τα ελληνικά (UTF-8)
+    const text = '\uFEFF' + [header.join(CSV_SEP)].concat(rows).join('\r\n') + '\r\n';
+    const blob = new Blob([text], { type: 'text/csv;charset=utf-8' });
+    const n = new Date();
+    const stamp = n.getFullYear() + '-' + p2(n.getMonth() + 1) + '-' + p2(n.getDate()) +
+                  '_' + p2(n.getHours()) + '-' + p2(n.getMinutes());
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
     a.download = 'biomonitor_' + stamp + '.csv';
