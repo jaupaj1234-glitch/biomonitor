@@ -8,6 +8,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500&display=swap" rel="stylesheet">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 <style>
   :root {
     --bg: #EEF2F5;
@@ -196,6 +197,7 @@
 
   <footer>
     <div class="actions">
+      <button type="button" class="primary" id="xlsx" disabled>Λήψη Excel</button>
       <button type="button" id="csv" disabled>Λήψη CSV</button>
       <button type="button" id="clear" disabled>Καθαρισμός</button>
     </div>
@@ -228,7 +230,7 @@
   const els = {
     btn: $('connect'), status: $('status'), dot: $('dot'), empty: $('empty'),
     unsupported: $('unsupported'), insecure: $('insecure'),
-    csv: $('csv'), clear: $('clear'), count: $('count'), updated: $('updated')
+    xlsx: $('xlsx'), csv: $('csv'), clear: $('clear'), count: $('count'), updated: $('updated')
   };
   const decoder = new TextDecoder();
 
@@ -251,6 +253,7 @@
     if (connected()) els.btn.textContent = 'Αποσύνδεση';
     else els.btn.textContent = device ? 'Επανασύνδεση' : 'Σύνδεση';
     els.empty.hidden = connected() || history.length > 0;
+    els.xlsx.disabled = history.length === 0;
     els.csv.disabled = history.length === 0;
     els.clear.disabled = history.length === 0;
     els.count.textContent = String(history.length);
@@ -433,54 +436,87 @@
   // Αν το ανοίγεις σε άλλο πρόγραμμα και δεν χωρίζει σωστά, άλλαξε τις δύο τιμές (π.χ. ',' και '.').
   const CSV_SEP = ';';
   const CSV_DECIMAL = ',';
+  const p2 = n => String(n).padStart(2, '0');
 
-  function downloadCsv() {
-    if (!history.length) return;
+  function fileStamp() {
+    const n = new Date();
+    return n.getFullYear() + '-' + p2(n.getMonth() + 1) + '-' + p2(n.getDate()) +
+           '_' + p2(n.getHours()) + '-' + p2(n.getMinutes());
+  }
+
+  // Κοινός πίνακας δεδομένων: κεφαλίδες + γραμμές με πραγματικούς αριθμούς
+  function tableData() {
     const t0 = history[0].t;
-    const p2 = n => String(n).padStart(2, '0');
-    const dec = (v, d) => (v === null || v === undefined) ? '' : v.toFixed(d).replace('.', CSV_DECIMAL);
-    const int = v => (v === null || v === undefined) ? '' : String(Math.round(v));
-
     const header = [
       'Ημερομηνία', 'Ώρα', 'Δευτερόλεπτα από την έναρξη',
       'Θερμοκρασία (°C)', 'Παλμός MAX30102 (bpm)', 'SpO2 (%)',
       'Παλμός ECG (bpm)', 'Ηλεκτρόδια ECG', 'Βήματα', 'Κατάσταση κίνησης'
     ];
+    const num = (v, d) => (v === null || v === undefined) ? null : Number(Number(v).toFixed(d));
     const rows = history.map(r => {
       const d = new Date(r.t);
       return [
         p2(d.getDate()) + '/' + p2(d.getMonth() + 1) + '/' + d.getFullYear(),
         p2(d.getHours()) + ':' + p2(d.getMinutes()) + ':' + p2(d.getSeconds()),
         Math.round((r.t - t0) / 1000),
-        dec(r.temp, 2),
-        int(r.pulse),
-        int(r.spo2),
-        int(r.ecg),
+        num(r.temp, 2),
+        num(r.pulse, 0),
+        num(r.spo2, 0),
+        num(r.ecg, 0),
         r.ecgOff ? 'Εκτός' : 'Συνδεδεμένα',
-        int(r.steps),
-        STATE_LABELS[r.state] || ''
-      ].join(CSV_SEP);
+        num(r.steps, 0),
+        STATE_LABELS[r.state] || null
+      ];
     });
+    return { header, rows };
+  }
 
+  function downloadCsv() {
+    if (!history.length) return;
+    const { header, rows } = tableData();
+    const cell = (v, i) => {
+      if (v === null || v === undefined) return '';
+      if (i === 3) return v.toFixed(2).replace('.', CSV_DECIMAL);   // θερμοκρασία
+      return String(v);
+    };
+    const lines = rows.map(r => r.map(cell).join(CSV_SEP));
     // \uFEFF: ώστε το Excel να διαβάζει σωστά τα ελληνικά (UTF-8)
-    const text = '\uFEFF' + [header.join(CSV_SEP)].concat(rows).join('\r\n') + '\r\n';
+    const text = '\uFEFF' + [header.join(CSV_SEP)].concat(lines).join('\r\n') + '\r\n';
     const blob = new Blob([text], { type: 'text/csv;charset=utf-8' });
-    const n = new Date();
-    const stamp = n.getFullYear() + '-' + p2(n.getMonth() + 1) + '-' + p2(n.getDate()) +
-                  '_' + p2(n.getHours()) + '-' + p2(n.getMinutes());
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
-    a.download = 'biomonitor_' + stamp + '.csv';
+    a.download = 'biomonitor_' + fileStamp() + '.csv';
     document.body.appendChild(a);
     a.click();
     a.remove();
     setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   }
 
+  function downloadXlsx() {
+    if (!history.length) return;
+    if (typeof XLSX === 'undefined') {
+      alert('Η βιβλιοθήκη για το Excel δεν φορτώθηκε (χρειάζεται internet). Χρησιμοποίησε προσωρινά το CSV.');
+      return;
+    }
+    const { header, rows } = tableData();
+    const ws = XLSX.utils.aoa_to_sheet([header].concat(rows));
+    // Πλάτος στηλών: προσαρμοσμένο στις επικεφαλίδες, ώστε να μη χρειάζεται χειροκίνητη ρύθμιση
+    ws['!cols'] = header.map(h => ({ wch: Math.max(h.length + 3, 13) }));
+    for (let i = 0; i < rows.length; i++) {
+      const c = ws['D' + (i + 2)];                 // στήλη θερμοκρασίας
+      if (c) c.z = '0.00';
+    }
+    ws['!autofilter'] = { ref: 'A1:J' + (rows.length + 1) };
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, 'Μετρήσεις');
+    XLSX.writeFile(wb, 'biomonitor_' + fileStamp() + '.xlsx');
+  }
+
   els.btn.addEventListener('click', () => {
     if (connected()) device.gatt.disconnect();
     else connect();
   });
+  els.xlsx.addEventListener('click', downloadXlsx);
   els.csv.addEventListener('click', downloadCsv);
   els.clear.addEventListener('click', () => {
     history.length = 0;
