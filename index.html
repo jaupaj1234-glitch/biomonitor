@@ -1,0 +1,477 @@
+<!DOCTYPE html>
+<html lang="el">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#EEF2F5">
+<title>BioMonitor</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg: #EEF2F5;
+    --panel: #F8FAFB;
+    --ink: #13202A;
+    --muted: #5A6B77;
+    --line: #CAD5DC;
+    --grid: rgba(19, 32, 42, .07);
+    --grid-major: rgba(19, 32, 42, .15);
+    --c-temp: #C2410C;
+    --c-pulse: #BE123C;
+    --c-spo2: #1D4ED8;
+    --c-ecg: #0F766E;
+    --btn-bg: #13202A;
+    --btn-ink: #F8FAFB;
+    --on: #15803D;
+    --busy: #B45309;
+    --off: #8794A0;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #0E171D;
+      --panel: #142029;
+      --ink: #E7EEF2;
+      --muted: #93A4AF;
+      --line: #2A3A45;
+      --grid: rgba(231, 238, 242, .06);
+      --grid-major: rgba(231, 238, 242, .14);
+      --c-temp: #FB923C;
+      --c-pulse: #FB7185;
+      --c-spo2: #60A5FA;
+      --c-ecg: #2DD4BF;
+      --btn-bg: #E7EEF2;
+      --btn-ink: #0E171D;
+      --on: #4ADE80;
+      --busy: #FBBF24;
+      --off: #6B7C88;
+    }
+  }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  html { -webkit-text-size-adjust: 100%; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--ink);
+    font-family: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    font-size: 16px;
+    line-height: 1.5;
+    padding: env(safe-area-inset-top, 0) env(safe-area-inset-right, 0) env(safe-area-inset-bottom, 0) env(safe-area-inset-left, 0);
+  }
+  .app { max-width: 560px; margin: 0 auto; padding: 20px 18px 40px; }
+
+  header { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+  h1 { margin: 0; font-size: 24px; font-weight: 500; letter-spacing: -.01em; }
+  .status { display: flex; align-items: center; gap: 8px; margin-top: 4px; font-size: 14px; color: var(--muted); }
+  .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--off); flex: none; }
+  .dot.busy { background: var(--busy); }
+  .dot.on { background: var(--on); }
+
+  button {
+    font: inherit; font-size: 15px; font-weight: 500;
+    min-height: 44px; padding: 0 18px;
+    border-radius: 6px; cursor: pointer;
+    border: 1px solid var(--ink);
+    background: transparent; color: var(--ink);
+  }
+  button.primary { background: var(--btn-bg); color: var(--btn-ink); border-color: var(--btn-bg); }
+  button:disabled { opacity: .45; cursor: not-allowed; }
+  button:focus-visible { outline: 3px solid var(--c-spo2); outline-offset: 2px; }
+
+  .notice { margin: 22px 0 0; padding: 14px 0; border-top: 1px solid var(--line); color: var(--muted); font-size: 15px; }
+  .notice strong { color: var(--ink); font-weight: 500; }
+
+  main { margin-top: 18px; }
+  .row { padding: 18px 0 20px; border-top: 1px solid var(--line); }
+  .head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+  h2 { margin: 0; font-size: 16px; font-weight: 500; }
+  .note { margin: 2px 0 0; font-size: 13px; color: var(--muted); }
+  .value { display: flex; align-items: baseline; gap: 6px; white-space: nowrap; }
+  .num { font-size: clamp(2.6rem, 12vw, 3.5rem); font-weight: 500; line-height: 1; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
+  .unit { font-size: 15px; color: var(--muted); }
+
+  .trace {
+    height: 76px; margin-top: 12px;
+    border: 1px solid var(--line); border-radius: 4px;
+    background-color: var(--panel);
+    background-image:
+      linear-gradient(var(--grid-major) 1px, transparent 1px),
+      linear-gradient(90deg, var(--grid-major) 1px, transparent 1px),
+      linear-gradient(var(--grid) 1px, transparent 1px),
+      linear-gradient(90deg, var(--grid) 1px, transparent 1px);
+    background-size: 40px 40px, 40px 40px, 8px 8px, 8px 8px;
+    background-position: -1px -1px;
+  }
+  .trace canvas { display: block; width: 100%; height: 100%; }
+
+  footer { margin-top: 8px; padding-top: 18px; border-top: 1px solid var(--line); }
+  .actions { display: flex; flex-wrap: wrap; gap: 10px; }
+  .meta { margin: 14px 0 0; font-size: 13px; color: var(--muted); }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .dot { transition: background-color .2s; }
+  }
+</style>
+</head>
+<body>
+<div class="app">
+  <header>
+    <div>
+      <h1>BioMonitor</h1>
+      <div class="status" role="status" aria-live="polite">
+        <span class="dot" id="dot"></span><span id="status">Δεν υπάρχει σύνδεση</span>
+      </div>
+    </div>
+    <button class="primary" id="connect" type="button">Σύνδεση</button>
+  </header>
+
+  <p class="notice" id="unsupported" hidden>
+    <strong>Ο browser δεν υποστηρίζει Web Bluetooth.</strong>
+    Άνοιξε τη σελίδα στο Chrome σε Android ή σε υπολογιστή. Σε iPhone δεν δουλεύει.
+  </p>
+  <p class="notice" id="insecure" hidden>
+    <strong>Η σελίδα πρέπει να ανοίγει από https.</strong>
+    Ανέβασέ τη σε έναν δωρεάν χώρο με https (π.χ. GitHub Pages) και άνοιξέ τη από εκεί.
+  </p>
+  <p class="notice" id="empty">
+    Πάτα «Σύνδεση» και διάλεξε τη συσκευή BioMonitor. Οι μετρήσεις εμφανίζονται μόλις συνδεθεί.
+  </p>
+
+  <main>
+    <section class="row">
+      <div class="head">
+        <div>
+          <h2>Θερμοκρασία</h2>
+          <p class="note">DS18B20</p>
+        </div>
+        <div class="value"><span class="num" id="num-temp">—</span><span class="unit">°C</span></div>
+      </div>
+      <div class="trace"><canvas id="trace-temp" aria-label="Ιστορικό θερμοκρασίας"></canvas></div>
+    </section>
+
+    <section class="row">
+      <div class="head">
+        <div>
+          <h2>Παλμός</h2>
+          <p class="note">MAX30102, δάχτυλο στον αισθητήρα</p>
+        </div>
+        <div class="value"><span class="num" id="num-pulse">—</span><span class="unit">bpm</span></div>
+      </div>
+      <div class="trace"><canvas id="trace-pulse" aria-label="Ιστορικό παλμού"></canvas></div>
+    </section>
+
+    <section class="row">
+      <div class="head">
+        <div>
+          <h2>Οξυγόνο αίματος</h2>
+          <p class="note">SpO₂, MAX30102</p>
+        </div>
+        <div class="value"><span class="num" id="num-spo2">—</span><span class="unit">%</span></div>
+      </div>
+      <div class="trace"><canvas id="trace-spo2" aria-label="Ιστορικό SpO2"></canvas></div>
+    </section>
+
+    <section class="row">
+      <div class="head">
+        <div>
+          <h2>Καρδιά (ECG)</h2>
+          <p class="note" id="note-ecg">AD8232, ηλεκτρόδια στο στήθος</p>
+        </div>
+        <div class="value"><span class="num" id="num-ecg">—</span><span class="unit">bpm</span></div>
+      </div>
+      <div class="trace"><canvas id="trace-ecg" aria-label="Ιστορικό παλμού από ECG"></canvas></div>
+    </section>
+
+    <section class="row">
+      <div class="head">
+        <div>
+          <h2>Βήματα</h2>
+          <p class="note" id="note-steps">MPU-6050</p>
+        </div>
+        <div class="value"><span class="num" id="num-steps">—</span></div>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <div class="actions">
+      <button type="button" id="csv" disabled>Λήψη CSV</button>
+      <button type="button" id="clear" disabled>Καθαρισμός</button>
+    </div>
+    <p class="meta">Δείγματα: <span id="count">0</span>. Τελευταία ενημέρωση: <span id="updated">—</span></p>
+  </footer>
+</div>
+
+<script>
+(() => {
+  'use strict';
+
+  const SERVICE = '7a1f0001-5b2c-4d3e-9f10-a1b2c3d4e5f6';
+  const UUIDS = {
+    temp:  '7a1f0002-5b2c-4d3e-9f10-a1b2c3d4e5f6',
+    pulse: '7a1f0003-5b2c-4d3e-9f10-a1b2c3d4e5f6',
+    spo2:  '7a1f0004-5b2c-4d3e-9f10-a1b2c3d4e5f6',
+    ecg:   '7a1f0005-5b2c-4d3e-9f10-a1b2c3d4e5f6',
+    steps: '7a1f0006-5b2c-4d3e-9f10-a1b2c3d4e5f6'
+  };
+  const WINDOW = 120;
+  const STATE_LABELS = { Still: 'Ακίνητος', Light: 'Ελαφριά κίνηση', Active: 'Έντονη κίνηση' };
+  const ROWS = [
+    { key: 'temp',  color: '--c-temp',  minSpan: 2,  fmt: v => v.toFixed(1) },
+    { key: 'pulse', color: '--c-pulse', minSpan: 20, fmt: v => String(Math.round(v)) },
+    { key: 'spo2',  color: '--c-spo2',  minSpan: 6,  fmt: v => String(Math.round(v)) },
+    { key: 'ecg',   color: '--c-ecg',   minSpan: 20, fmt: v => String(Math.round(v)) }
+  ];
+
+  const $ = id => document.getElementById(id);
+  const els = {
+    btn: $('connect'), status: $('status'), dot: $('dot'), empty: $('empty'),
+    unsupported: $('unsupported'), insecure: $('insecure'),
+    csv: $('csv'), clear: $('clear'), count: $('count'), updated: $('updated')
+  };
+  const decoder = new TextDecoder();
+
+  const latest = { temp: null, pulse: null, spo2: null, ecg: null, ecgOff: false, steps: null, state: null };
+  const history = [];
+  let device = null;
+  let timer = null;
+  let wakeLock = null;
+
+  function connected() {
+    return !!(device && device.gatt && device.gatt.connected);
+  }
+
+  function setStatus(text, mode) {
+    els.status.textContent = text;
+    els.dot.className = 'dot' + (mode ? ' ' + mode : '');
+  }
+
+  function updateUi() {
+    if (connected()) els.btn.textContent = 'Αποσύνδεση';
+    else els.btn.textContent = device ? 'Επανασύνδεση' : 'Σύνδεση';
+    els.empty.hidden = connected() || history.length > 0;
+    els.csv.disabled = history.length === 0;
+    els.clear.disabled = history.length === 0;
+    els.count.textContent = String(history.length);
+  }
+
+  const toNum = s => {
+    const v = parseFloat(s);
+    return Number.isFinite(v) ? v : null;
+  };
+
+  function handle(key, text) {
+    text = text.trim();
+    if (key === 'temp') latest.temp = toNum(text);
+    else if (key === 'pulse') latest.pulse = toNum(text);
+    else if (key === 'spo2') latest.spo2 = toNum(text);
+    else if (key === 'ecg') {
+      latest.ecgOff = text === 'OFF';
+      latest.ecg = latest.ecgOff ? null : toNum(text);
+    } else if (key === 'steps') {
+      const parts = text.split(',');
+      latest.steps = toNum(parts[0]);
+      latest.state = parts[1] ? parts[1].trim() : null;
+    }
+    renderValues();
+  }
+
+  function renderValues() {
+    for (const r of ROWS) {
+      const v = latest[r.key];
+      $('num-' + r.key).textContent = v == null ? '—' : r.fmt(v);
+    }
+    $('note-ecg').textContent = latest.ecgOff ? 'Ηλεκτρόδια εκτός' : 'AD8232, ηλεκτρόδια στο στήθος';
+    $('num-steps').textContent = latest.steps == null ? '—' : String(latest.steps);
+    $('note-steps').textContent = STATE_LABELS[latest.state] || 'MPU-6050';
+  }
+
+  function drawTrace(r) {
+    const canvas = $('trace-' + r.key);
+    const dpr = window.devicePixelRatio || 1;
+    const w = canvas.clientWidth;
+    const h = canvas.clientHeight;
+    if (!w || !h) return;
+    if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) {
+      canvas.width = Math.round(w * dpr);
+      canvas.height = Math.round(h * dpr);
+    }
+    const ctx = canvas.getContext('2d');
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, w, h);
+
+    const pts = history.slice(-WINDOW).map(rec => rec[r.key]);
+    const vals = pts.filter(v => v !== null && v !== undefined);
+    if (!vals.length) return;
+
+    const css = getComputedStyle(document.documentElement);
+    const color = css.getPropertyValue(r.color).trim();
+    const muted = css.getPropertyValue('--muted').trim();
+
+    let mn = Math.min(...vals);
+    let mx = Math.max(...vals);
+    if (mx - mn < r.minSpan) {
+      const c = (mx + mn) / 2;
+      mn = c - r.minSpan / 2;
+      mx = c + r.minSpan / 2;
+    }
+    const pad = 10;
+    const offset = WINDOW - pts.length;
+    const px = i => pad + (w - 2 * pad) * ((offset + i) / (WINDOW - 1));
+    const py = v => h - pad - (h - 2 * pad) * ((v - mn) / (mx - mn));
+
+    ctx.lineWidth = 2;
+    ctx.lineJoin = 'round';
+    ctx.lineCap = 'round';
+    ctx.strokeStyle = color;
+    ctx.beginPath();
+    let pen = false;
+    let lastX = null, lastY = null;
+    pts.forEach((v, i) => {
+      if (v === null || v === undefined) { pen = false; return; }
+      const x = px(i), y = py(v);
+      if (!pen) { ctx.moveTo(x, y); pen = true; } else { ctx.lineTo(x, y); }
+      lastX = x; lastY = y;
+    });
+    ctx.stroke();
+
+    if (lastX !== null) {
+      ctx.fillStyle = color;
+      ctx.beginPath();
+      ctx.arc(lastX, lastY, 3.5, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    ctx.fillStyle = muted;
+    ctx.font = '11px "IBM Plex Sans", system-ui, sans-serif';
+    ctx.textAlign = 'left';
+    ctx.fillText(r.fmt(mx), 6, 12);
+    ctx.fillText(r.fmt(mn), 6, h - 5);
+  }
+
+  function renderTraces() {
+    ROWS.forEach(drawTrace);
+  }
+
+  function sample() {
+    const now = Date.now();
+    history.push({
+      t: now, temp: latest.temp, pulse: latest.pulse, spo2: latest.spo2,
+      ecg: latest.ecg, steps: latest.steps, state: latest.state
+    });
+    if (history.length > 50000) history.shift();
+    els.updated.textContent = new Date(now).toLocaleTimeString('el-GR');
+    renderTraces();
+    updateUi();
+  }
+
+  function startSampling() {
+    stopSampling();
+    timer = setInterval(sample, 1000);
+  }
+  function stopSampling() {
+    if (timer) clearInterval(timer);
+    timer = null;
+  }
+
+  async function requestWake() {
+    try {
+      if ('wakeLock' in navigator) wakeLock = await navigator.wakeLock.request('screen');
+    } catch (e) { /* προαιρετικό */ }
+  }
+  function releaseWake() {
+    if (wakeLock) { wakeLock.release().catch(() => {}); wakeLock = null; }
+  }
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible' && connected()) requestWake();
+  });
+
+  function onDisconnected() {
+    stopSampling();
+    releaseWake();
+    setStatus('Αποσυνδέθηκε', '');
+    updateUi();
+  }
+
+  async function connect() {
+    try {
+      if (!device) {
+        device = await navigator.bluetooth.requestDevice({
+          filters: [{ services: [SERVICE] }]
+        });
+        device.addEventListener('gattserverdisconnected', onDisconnected);
+      }
+      setStatus('Σύνδεση…', 'busy');
+      els.btn.disabled = true;
+
+      const server = await device.gatt.connect();
+      const svc = await server.getPrimaryService(SERVICE);
+      for (const [key, uuid] of Object.entries(UUIDS)) {
+        const ch = await svc.getCharacteristic(uuid);
+        ch.addEventListener('characteristicvaluechanged', e => {
+          handle(key, decoder.decode(e.target.value));
+        });
+        await ch.startNotifications();
+      }
+      setStatus('Συνδέθηκε με ' + (device.name || 'BioMonitor'), 'on');
+      startSampling();
+      requestWake();
+    } catch (err) {
+      if (err && err.name === 'NotFoundError') {
+        setStatus('Δεν επιλέχθηκε συσκευή', '');
+      } else {
+        setStatus('Αποτυχία σύνδεσης: ' + (err && err.message ? err.message : err), '');
+      }
+    } finally {
+      els.btn.disabled = false;
+      updateUi();
+    }
+  }
+
+  function downloadCsv() {
+    if (!history.length) return;
+    const t0 = history[0].t;
+    const head = 'time_iso,elapsed_s,temp_C,pulse_bpm,spo2_pct,ecg_bpm,steps,state\n';
+    const val = v => (v === null || v === undefined ? '' : v);
+    const rows = history.map(r => [
+      new Date(r.t).toISOString(),
+      Math.round((r.t - t0) / 1000),
+      val(r.temp), val(r.pulse), val(r.spo2), val(r.ecg), val(r.steps), val(r.state)
+    ].join(','));
+    const blob = new Blob([head + rows.join('\n') + '\n'], { type: 'text/csv' });
+    const stamp = new Date().toISOString().replace(/[-:]/g, '').slice(0, 15);
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'biomonitor_' + stamp + '.csv';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  }
+
+  els.btn.addEventListener('click', () => {
+    if (connected()) device.gatt.disconnect();
+    else connect();
+  });
+  els.csv.addEventListener('click', downloadCsv);
+  els.clear.addEventListener('click', () => {
+    history.length = 0;
+    renderTraces();
+    els.updated.textContent = '—';
+    updateUi();
+  });
+  window.addEventListener('resize', renderTraces);
+
+  if (!('bluetooth' in navigator)) {
+    els.unsupported.hidden = false;
+    els.btn.disabled = true;
+  } else if (!window.isSecureContext) {
+    els.insecure.hidden = false;
+    els.btn.disabled = true;
+  }
+  updateUi();
+})();
+</script>
+</body>
+</html>
